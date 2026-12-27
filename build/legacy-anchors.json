@@ -1,0 +1,218 @@
+[
+  {
+    "old": "reflect-client-data-api-reference",
+    "heading": "Reflect Client Data API Reference",
+    "target": "",
+    "expect": "Reflect Client API (v1)"
+  },
+  {
+    "old": "table-of-contents",
+    "heading": "Table of Contents",
+    "target": "",
+    "expect": "Reflect Client API (v1)"
+  },
+  {
+    "old": "getting-started",
+    "heading": "Getting Started",
+    "target": "section/Guides/Quickstart",
+    "expect": "Quickstart"
+  },
+  {
+    "old": "quick-start",
+    "heading": "Quick Start",
+    "target": "section/Guides/Quickstart",
+    "expect": "Quickstart"
+  },
+  {
+    "old": "base-url",
+    "heading": "Base URL",
+    "target": "section/API-overview/Base-URL-and-organization-ID",
+    "expect": "Base URL and organization ID"
+  },
+  {
+    "old": "your-organization-id",
+    "heading": "Your Organization ID",
+    "target": "section/API-overview/Base-URL-and-organization-ID",
+    "expect": "Base URL and organization ID"
+  },
+  {
+    "old": "field-naming",
+    "heading": "Field Naming",
+    "target": "section/API-overview/Field-naming",
+    "expect": "Field naming"
+  },
+  {
+    "old": "authentication-at-a-glance",
+    "heading": "Authentication at a Glance",
+    "target": "section/API-overview/Authentication",
+    "expect": "Authentication"
+  },
+  {
+    "old": "authentication",
+    "heading": "Authentication",
+    "target": "section/API-overview/Authentication",
+    "expect": "Authentication"
+  },
+  {
+    "old": "obtain-an-access-token",
+    "heading": "Obtain an Access Token",
+    "target": "tag/Auth/operation/obtainAccessToken",
+    "expect": "Obtain an Access Token"
+  },
+  {
+    "old": "endpoints",
+    "heading": "Endpoints",
+    "target": "tag/Athletes",
+    "expect": "Athletes"
+  },
+  {
+    "old": "list-athletes",
+    "heading": "List Athletes",
+    "target": "tag/Athletes/operation/listAthletes",
+    "expect": "List Athletes"
+  },
+  {
+    "old": "get-athlete",
+    "heading": "Get Athlete",
+    "target": "tag/Athletes/operation/getAthlete",
+    "expect": "Get Athlete"
+  },
+  {
+    "old": "list-scans",
+    "heading": "List Scans",
+    "target": "tag/Scans/operation/listScans",
+    "expect": "List Scans"
+  },
+  {
+    "old": "get-scan",
+    "heading": "Get Scan",
+    "target": "tag/Scans/operation/getScan",
+    "expect": "Get Scan"
+  },
+  {
+    "old": "get-measurements",
+    "heading": "Get Measurements",
+    "target": "tag/Scans/operation/getMeasurements",
+    "expect": "Get Measurements"
+  },
+  {
+    "old": "get-3d-model-download-url",
+    "heading": "Get 3D Model Download URL",
+    "target": "tag/Scans/operation/getModelDownloadUrl",
+    "expect": "Get 3D Model Download URL"
+  },
+  {
+    "old": "export-data",
+    "heading": "Export Data",
+    "target": "tag/Export/operation/exportData",
+    "expect": "Export Data"
+  },
+  {
+    "old": "data-models",
+    "heading": "Data Models",
+    "target": "section/Data-models",
+    "expect": "Data models"
+  },
+  {
+    "old": "athlete",
+    "heading": "Athlete",
+    "target": "section/Data-models/Athlete",
+    "expect": "Athlete"
+  },
+  {
+    "old": "scan",
+    "heading": "Scan",
+    "target": "section/Data-models/Scan",
+    "expect": "Scan"
+  },
+  {
+    "old": "test-data",
+    "heading": "Test Data",
+    "target": "section/API-overview/Test-data",
+    "expect": "Test data"
+  },
+  {
+    "old": "measurements",
+    "heading": "Measurements",
+    "target": "section/API-overview/Measurements-and-units",
+    "expect": "Measurements and units"
+  },
+  {
+    "old": "error-handling",
+    "heading": "Error Handling",
+    "target": "section/API-overview/Errors",
+    "expect": "Errors"
+  },
+  {
+    "old": "status-codes",
+    "heading": "Status Codes",
+    "target": "section/Guides/Errors-and-retries",
+    "expect": "Errors and retries"
+  },
+  {
+    "old": "error-response-format",
+    "heading": "Error Response Format",
+    "target": "section/API-overview/Errors",
+    "expect": "Errors"
+  },
+  {
+    "old": "common-error-codes",
+    "heading": "Common Error Codes",
+    "target": "section/API-overview/Errors",
+    "expect": "Errors"
+  },
+  {
+    "old": "rate-limits",
+    "heading": "Rate Limits",
+    "target": "section/API-overview/Rate-limits",
+    "expect": "Rate limits"
+  },
+  {
+    "old": "code-examples",
+    "heading": "Code Examples",
+    "target": "section/Code-examples",
+    "expect": "Code examples"
+  },
+  {
+    "old": "curl",
+    "heading": "cURL",
+    "target": "section/Code-examples/cURL",
+    "expect": "cURL"
+  },
+  {
+    "old": "paging-through-results",
+    "heading": "Paging Through Results",
+    "target": "section/Guides/Pagination",
+    "expect": "Pagination"
+  },
+  {
+    "old": "javascript--nodejs",
+    "heading": "JavaScript / Node.js",
+    "target": "section/Code-examples/JavaScript-Node.js",
+    "expect": "JavaScript / Node.js"
+  },
+  {
+    "old": "python",
+    "heading": "Python",
+    "target": "section/Code-examples/Python",
+    "expect": "Python"
+  },
+  {
+    "old": "versioning-and-compatibility",
+    "heading": "Versioning and Compatibility",
+    "target": "section/API-overview/Versioning-and-compatibility",
+    "expect": "Versioning and compatibility"
+  },
+  {
+    "old": "security-best-practices",
+    "heading": "Security Best Practices",
+    "target": "section/API-overview/Security-best-practices",
+    "expect": "Security best practices"
+  },
+  {
+    "old": "support",
+    "heading": "Support",
+    "target": "section/API-overview/Support",
+    "expect": "Support"
+  }
+]

@@ -1,0 +1,16 @@
+{
+  "name": "reflect-client-api-documentation",
+  "private": true,
+  "scripts": {
+    "build": "node build/build.mjs",
+    "test": "node --test tests/",
+    "test:anchors": "node tests/anchors.mjs"
+  },
+  "devDependencies": {
+    "@redocly/cli": "1.34.25",
+    "js-yaml": "4.3.3",
+    "playwright-core": "1.66.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

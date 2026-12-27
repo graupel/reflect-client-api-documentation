@@ -723,7 +723,6 @@ paths:
           description: 'File format: `pcd`, `usdz`, or `obj` (default `pcd`). Case-insensitive. Any other value returns `404 MODEL_FILE_NOT_FOUND`.'
           schema:
             type: string
-            pattern: '^([Pp][Cc][Dd]|[Uu][Ss][Dd][Zz]|[Oo][Bb][Jj])$'
             default: pcd
         - name: expiration
           in: query
@@ -1483,9 +1482,8 @@ components:
           description: '`athletes`, `scans`, or `measurements`'
         format:
           type: string
-          pattern: '^([Jj][Ss][Oo][Nn]|[Cc][Ss][Vv])$'
           default: json
-          description: '`json` (default) or `csv`. Case-insensitive. CSV output is being updated. Use JSON for now.'
+          description: '`json` (default) or `csv`. Case-insensitive. Any other value returns `400 INVALID_FORMAT`. CSV output is being updated. Use JSON for now.'
         filters:
           type: object
           properties:

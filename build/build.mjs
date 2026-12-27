@@ -1,7 +1,9 @@
 // Builds index.html, the one-page API reference, from openapi/reflect-client-api.yaml and the guides.
 //
 // 1. Splits the description in the spec's info object into its intro and its `## ` sections, and composes a new one:
-//    intro, `# Guides`, `# Code examples`, `# API overview` (the spec's sections), `# Data models`.
+//    intro, `# Guides`, `# Code examples`, `# API overview` (the spec's sections), `# Data models`. In this copy of
+//    the spec (openapi/ stays as it is), the path parameters show example values instead of placeholders, and the
+//    two links to this page (the intro's "Full reference" line and externalDocs) are left out.
 // 2. Renders it with Redocly CLI build-docs (Redoc 2) into build/.out/redoc.html.
 // 3. Inlines the pinned Redoc bundle in place of the generator's CDN script tag, adds the redirect script for the
 //    old page's links, sets the page language, and checks that the page holds exactly the composed spec.
@@ -34,6 +36,17 @@ const LAYOUT = {
 const MAP_PLACEHOLDER = '__LEGACY_ANCHOR_MAP__';
 const CHARSET = '<meta charset="utf8" />';
 const TITLE = 'Reflect Client Data API Reference';
+
+// This page. The spec links to it twice; on the page both links would lead back to the page itself.
+const PAGE_URL = 'https://graupel.github.io/reflect-client-api-documentation/';
+const SELF_LINK = `Full reference: [Reflect Client Data API Reference](${PAGE_URL})`;
+// Path parameter examples on the page, in place of the spec's placeholders ({{org_id}} and so on): the organization
+// ID and the athlete and scan IDs of the spec's own examples.
+const PATH_EXAMPLES = new Map([
+  ['org_id', 'ABC'],
+  ['athlete_id', 'a1b2c3d4-e5f6-7890-abcd-ef1234567890'],
+  ['scan_id', '5bb5e4d3-005d-4f30-8ce2-616a4b2d1825'],
+]);
 
 const read = (...parts) => readFileSync(join(root, ...parts), 'utf8');
 
@@ -79,7 +92,7 @@ const spec = yaml.load(read('openapi', 'reflect-client-api.yaml'), { schema: yam
 const lines = spec['info']['description'].replace(/\s+$/, '').split('\n');
 const first = lines.findIndex((line) => line.startsWith('## '));
 if (first < 0) fail('the spec description has no "## " section');
-const intro = lines.slice(0, first).join('\n').replace(/\s+$/, '');
+const intro = lines.slice(0, first).filter((line) => line !== SELF_LINK).join('\n').replace(/\s+$/, '');
 const sections = lines.slice(first).join('\n');
 if (proseLines(intro).some(isHeading)) fail('the spec description has a heading before its first "## " section');
 if (proseLines(sections).some(isTop)) fail('the spec description has a "# " heading');
@@ -96,7 +109,23 @@ const description = [
   guide(LAYOUT.models, false),
 ].join('\n\n') + '\n';
 
-const merged = { ...spec, info: { ...spec['info'], description } };
+// A path parameter whose example is the placeholder `{{name}}` gets its value from PATH_EXAMPLES.
+const parameters = Object.fromEntries(
+  Object.entries(spec['components']['parameters']).map(([key, parameter]) => {
+    const value = PATH_EXAMPLES.get(parameter['name']);
+    const placeholder = parameter['in'] === 'path' && parameter['example'] === `{{${parameter['name']}}}`;
+    return [key, placeholder && value ? { ...parameter, example: value } : parameter];
+  }),
+);
+const merged = {
+  ...spec,
+  info: { ...spec['info'], description },
+  components: { ...spec['components'], parameters },
+};
+if (merged['externalDocs']?.['url'] === PAGE_URL) delete merged['externalDocs'];
+const composed = JSON.stringify(merged);
+if (composed.includes(PAGE_URL)) fail('the composed spec still links to this page');
+if (/\{\{\w+\}\}/.test(composed)) fail('the composed spec still holds a {{...}} placeholder');
 mkdirSync(dirname(join(root, MERGED)), { recursive: true });
 writeFileSync(join(root, MERGED), JSON.stringify(merged, null, 2) + '\n');
 

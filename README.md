@@ -415,7 +415,7 @@ Bulk export athlete or scan data in JSON or CSV format.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `data_type` | string | yes | `athletes`, `scans`, or `measurements` |
-| `format` | string | no | `json` (default) or `csv` |
+| `format` | string | no | `json` (default) or `csv`. CSV output is being updated. Use JSON for now. |
 | `filters.date_range.start` | string | no | ISO 8601 start date (inclusive) |
 | `filters.date_range.end` | string | no | ISO 8601 end date. A date without a time is treated as midnight at the start of that day — to include a whole day, pass the following day or a full timestamp. |
 | `filters.status` | string | no | Filter scans by status (`scans` export only) |
@@ -461,7 +461,7 @@ For JSON format, the response body is a flat array of rows. Export rows use `sna
 
 `data_type: "athletes"` — one row per athlete profile in your organization.
 
-For CSV format, the response is returned with `Content-Type: text/csv` and a `Content-Disposition` header for download. Read the body as text, not JSON. Nested values such as `measurements` are written as JSON strings inside their CSV cell. If no rows match your filters, the CSV body is empty (no header row).
+CSV output is being updated. Use JSON for now.
 
 **Date ranges:** to export a whole period, set `end` to the first day *after* it. For example, all of Q1 2026 is `"start": "2026-01-01", "end": "2026-04-01"`.
 
@@ -702,13 +702,6 @@ curl -s -X POST "https://prod-wl.fitmatch.io/reflect/client/v1/orgs/ABC/export" 
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"data_type":"scans","format":"json","filters":{"date_range":{"start":"2026-01-01","end":"2026-04-01"}}}'
-
-# 8. Export the same scans as CSV and save to a file
-curl -s -X POST "https://prod-wl.fitmatch.io/reflect/client/v1/orgs/ABC/export" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"data_type":"scans","format":"csv","filters":{"date_range":{"start":"2026-01-01","end":"2026-04-01"}}}' \
-  -o scans_q1_2026.csv
 ```
 
 ### Paging Through Results
@@ -779,7 +772,6 @@ class ReflectAPI {
       err.code = body?.error?.code || (res.status === 403 ? 'RATE_LIMITED' : null);
       throw err;
     }
-    // CSV exports come back as text
     return isJson ? res.json() : res.text();
   }
 
@@ -857,13 +849,6 @@ const { download_url } = await api.getModelUrl('ABC', scan.scanId, 'pcd');
 
 // Every athlete in the organization, excluding test profiles
 const everyone = (await api.listAllAthletes('ABC')).filter(a => !a.isTestAthlete);
-
-// Export Q1 2026 scans as CSV (returned as a string)
-const csv = await api.exportData('ABC', {
-  data_type: 'scans',
-  format: 'csv',
-  filters: { date_range: { start: '2026-01-01', end: '2026-04-01' } },
-});
 
 // Handle errors by code
 try {
@@ -943,7 +928,6 @@ class ReflectAPI:
             error = resp.json().get("error", {}) if is_json else {}
             code = error.get("code") or ("RATE_LIMITED" if resp.status_code == 403 else None)
             raise ReflectAPIError(resp.status_code, code, error.get("message", resp.reason))
-        # CSV exports come back as text
         return resp.json() if is_json else resp.text
 
     # --- athletes ---
@@ -988,7 +972,7 @@ class ReflectAPI:
 
     def export_data(self, org_id: str, data_type: str, fmt: str = "json",
                     filters: dict | None = None) -> list | str:
-        """Returns a list of rows for JSON, or the CSV text for fmt="csv"."""
+        """Returns a list of rows for JSON."""
         body = {"data_type": data_type, "format": fmt}
         if filters:
             body["filters"] = filters
@@ -1022,12 +1006,6 @@ rows = api.export_data(
         "status": "completed",
     },
 )
-
-# The same export as a CSV file
-csv_text = api.export_data("ABC", data_type="scans", fmt="csv",
-                           filters={"date_range": {"start": "2026-01-01", "end": "2026-04-01"}})
-with open("scans_q1_2026.csv", "w", newline="") as f:
-    f.write(csv_text)
 
 # Handle errors by code
 try:

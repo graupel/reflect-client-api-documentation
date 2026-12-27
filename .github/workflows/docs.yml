@@ -1,0 +1,57 @@
+name: Docs
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install the pinned tools
+        run: npm ci --no-audit --no-fund
+      - name: Build the page
+        run: npm run build
+      - name: The committed page is current
+        run: git diff --exit-code
+      - name: Links, ids and the inline Redoc bundle
+        run: npm test
+      - name: Old links land on the same content
+        run: npm run test:anchors
+      - name: The committed old-link results are current
+        run: git diff --exit-code tests/legacy-anchor-results.md
+
+  pages:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the site as GitHub Pages does
+        uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1.0.13
+        with:
+          source: ./
+          destination: ./_site
+      - name: The site holds the committed page and none of its sources
+        run: |
+          cmp _site/index.html index.html
+          cmp _site/redoc.standalone.js.LICENSE.txt redoc.standalone.js.LICENSE.txt
+          ls -R _site
+          for name in README guides build tests openapi package; do
+            if compgen -G "_site/$name*" > /dev/null; then
+              echo "_site holds $name"
+              exit 1
+            fi
+          done

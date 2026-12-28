@@ -1,0 +1,1608 @@
+openapi: 3.0.3
+info:
+  title: Reflect Client API
+  version: v1
+  description: |
+    Access athlete biometric data and 3D body scan measurements programmatically through a secure REST API.
+
+    Full reference: [Reflect Client Data API Reference](https://graupel.github.io/reflect-client-api-documentation/)
+
+    ## Server-to-server use only
+
+    Call the API from your servers only. Store your `client_id` and `client_secret` in environment variables or a secrets manager. Never commit them to source control or embed them in client-side code (browser or mobile apps), and never log tokens or credentials. If you believe your credentials have been exposed, contact your FitMatch representative to have them replaced.
+
+    ## Authentication
+
+    1. **Get your credentials.** A `client_id` and `client_secret` are provisioned when you purchase a Reflect license.
+    2. **Authenticate.** Exchange your credentials for a short-lived access token with **Obtain an Access Token** (`POST https://prod-wl.fitmatch.io/reflect-auth/client-credentials`).
+    3. **Call the API.** Send the token on every data request: `Authorization: Bearer <access_token>`.
+
+    The token request is a JSON body with exactly three fields: `client_id`, `client_secret`, and `grant_type` set to `client_credentials`. A request with any other field is rejected. Form-encoded bodies and HTTP Basic authentication aren't supported. Treat `access_token` as an opaque string, and send only tokens issued by Obtain an Access Token.
+
+    Tokens are valid for **1 hour**. Cache and reuse them for the full lifetime; there is no need to request a new token for every call. When a token expires, request a new one with the same credentials.
+
+    Token errors have a JSON body of the form `{"message": "..."}`:
+
+    | Status | `message` | What to do |
+    |---|---|---|
+    | `400` | Varies, for example `Invalid request body` | The request body is invalid. Fix the request. |
+    | `401` | `Invalid client credentials` | The `client_id` or `client_secret` is wrong. Check your credentials; don't retry in a loop. |
+    | `403` | `Client has been deactivated` | Your API client is deactivated. Contact your FitMatch representative. |
+    | `5xx` | Varies | Server error. Retry later with backoff. |
+
+    Act on the status code, not the message text, which can change. A `403` whose body isn't JSON is a rate-limit rejection (see Rate limits).
+
+    On the data endpoints, when you receive `401 INVALID_TOKEN`, request a new token and retry the call once. If the new token is also rejected, back off and retry later, and contact support if it continues.
+
+    ## Base URL and organization ID
+
+    The data endpoints are served under `https://prod-wl.fitmatch.io/reflect/client/v1`, over HTTPS only. The token endpoint is outside that base path, so its full path is used.
+
+    Every data endpoint includes your organization identifier, `{org_id}`, in its path (for example `/orgs/ABC/athletes`). It is your organization's short abbreviation and is provided together with your API credentials. It is case-sensitive. Your access token is tied to that one organization: a request for any other `org_id` returns `403 ORG_ACCESS_DENIED`.
+
+    ## Field naming
+
+    Athlete and scan objects use `camelCase` field names (`athleteId`, `scanStatus`). Measurement fields, pagination, filters, export rows, the 3D model URL response, the token response, and top-level fields such as `requested_at` use `snake_case` (`body_height`, `has_more`, `scan_id`, `download_url`, `access_token`). Each field's name is fixed, so map them exactly as shown. The `406` response described under Errors has a body with `message` and `statusCode`.
+
+    ## Pagination
+
+    List Athletes and List Scans return at most `100` items per call (`limit`, default `50`, max `100`; `offset`, default `0`). A `limit` above `100` is treated as `100`. Each response carries `pagination` with `limit`, `offset`, `total` and `has_more`. To fetch everything, advance `offset` by `pagination.limit` until `pagination.has_more` is `false`. Page through results rather than issuing many parallel requests, and use **Export Data** for bulk pulls.
+
+    Unrecognized `sort` or `order` values fall back to the defaults (`created_at` and `desc`).
+
+    ## Scan statuses
+
+    `scanStatus` is one of `pending`, `queued`, `processing`, `completed` or `error`. Other values may appear; treat any other value as not final. `completed` and `error` are final.
+
+    Use `measurements` only when `scanStatus` is `completed`. A scan in any other status can carry incomplete values, or values from an earlier processing run.
+
+    Scan and athlete IDs are opaque strings. Don't parse them or rely on their format.
+
+    ## Measurements and units
+
+    `measurements` is an object of groups, such as `height`, `torso`, `physique_metrics` and `user_inputs`. Each group is an object of keys to values. The keys returned can vary by endpoint and org, so treat every group and key as optional. Get Scan and List Scans can return an empty `measurements` object, depending on your organization's settings.
+
+    The keys in the table below have a number or `null` as their value, except the two text fields `physique_metrics.dxa_machine_type` and `user_inputs.gender`. `null` means the value couldn't be computed for that scan. Other keys can appear, with any type of value: ignore keys you don't recognize, and treat a value of an unexpected type as missing. Build your integration to tolerate missing groups, missing keys and `null` values. Contact your FitMatch representative to change the measurements your organization receives.
+
+    Responses carry no units; use the units in the table. Lengths, heights, circumferences and breadths are in meters: multiply by `100` for centimeters or by `39.3701` for inches.
+
+    `user_inputs` holds the values entered for the scan. A value that wasn't entered can be filled in from the athlete's stored biometrics.
+
+    Keys listed as `name`, `name_left`, `name_right` exist as a combined value and as separate left and right values, and which of them you receive can vary.
+
+    | Group | Key(s) | Description | Unit | Notes |
+    |---|---|---|---|---|
+    | `height` | `body_height` | Standing body height | m | |
+    | `height` | `seated_height` | Seated height | m | |
+    | `height` | `predicted_adult_height` | Predicted adult height: the parental-height prediction when available, otherwise the maturation-based prediction | m | Not present on older scans |
+    | `height` | `predicted_adult_height_parents` | Predicted adult height, parental-height method; only when both parents' heights were entered | m | |
+    | `height` | `predicted_adult_height_phv` | Predicted adult height, maturation-based (from the estimated age at Peak Height Velocity) | m | |
+    | `head` | `head_circumference` | Head circumference | m | |
+    | `head` | `neck_circumference` | Neck circumference | m | |
+    | `torso` | `chest_circumference` | Chest circumference | m | |
+    | `torso` | `underbust_circumference` | Underbust circumference | m | Nullable; often `null` |
+    | `torso` | `waist_circumference` | Low waist circumference | m | |
+    | `torso` | `narrowest_waist_circumference` | Narrowest waist circumference | m | |
+    | `torso` | `fullest_waist_circumference` | Fullest waist circumference | m | Returned for some orgs only |
+    | `torso` | `hip_circumference` | Hip circumference | m | |
+    | `torso` | `transverse_chest_breadth` | Transverse (side-to-side) chest breadth | m | |
+    | `torso` | `anterior_posterior_chest_breadth` | Anterior-posterior (front-to-back) chest breadth | m | |
+    | `torso` | `waist_breadth` | Waist breadth | m | |
+    | `torso` | `hip_breadth` | Hip breadth | m | |
+    | `back` | `back_length` | Back length | m | Returned for some orgs only |
+    | `back` | `back_width` | Back width | m | Returned for some orgs only |
+    | `arm` | `wingspan` | Wingspan | m | |
+    | `arm` | `arm_length`, `arm_length_left`, `arm_length_right` | Arm length | m | |
+    | `arm` | `upper_arm_circumference`, `upper_arm_circumference_left`, `upper_arm_circumference_right` | Upper arm circumference | m | |
+    | `arm` | `forearm_circumference`, `forearm_circumference_left`, `forearm_circumference_right` | Forearm circumference | m | |
+    | `arm` | `wrist_circumference`, `wrist_circumference_left`, `wrist_circumference_right` | Wrist circumference | m | |
+    | `arm` | `elbow_breadth`, `elbow_breadth_left`, `elbow_breadth_right` | Elbow breadth | m | |
+    | `legs` | `leg_length`, `leg_length_left`, `leg_length_right` | Leg length | m | |
+    | `legs` | `pant_length` | Pant (inseam) length | m | Returned for some orgs only |
+    | `legs` | `upper_thigh_circumference`, `upper_thigh_circumference_left`, `upper_thigh_circumference_right` | Upper thigh circumference | m | |
+    | `legs` | `mid_thigh_circumference`, `mid_thigh_circumference_left`, `mid_thigh_circumference_right` | Mid thigh circumference | m | |
+    | `legs` | `calf_circumference`, `calf_circumference_left`, `calf_circumference_right` | Calf circumference | m | |
+    | `legs` | `ankle_circumference`, `ankle_circumference_left`, `ankle_circumference_right` | Ankle circumference | m | |
+    | `ratios` | `waist_to_hip_ratio` | Waist-to-hip ratio | unitless | |
+    | `ratios` | `waist_to_height_ratio` | Waist-to-height ratio | unitless | |
+    | `ratios` | `seated_to_standing_ratio` | Seated-to-standing height ratio | unitless | |
+    | `ratios` | `muscle_to_bone_ratio` | Muscle-to-bone ratio | unitless | |
+    | `physique_metrics` | `bmi` | Body Mass Index, from the entered weight | unitless (kg/m²) | |
+    | `physique_metrics` | `estimated_bmi` | Body Mass Index, from `estimated_weight` | unitless (kg/m²) | |
+    | `physique_metrics` | `bri` | Body Roundness Index | unitless | |
+    | `physique_metrics` | `weight` | Body weight entered for the scan, in kg. `user_inputs.weight` is the same entry in lb; `estimated_weight` is our estimate | kg | |
+    | `physique_metrics` | `estimated_weight` | Body weight estimated from the scan | kg | |
+    | `physique_metrics` | `lean_mass` | Lean mass | kg | |
+    | `physique_metrics` | `total_fat` | Total fat mass | kg | |
+    | `physique_metrics` | `total_fat_percent` | Body fat percentage | % | |
+    | `physique_metrics` | `bone_mineral_content` | Bone mineral content | kg | |
+    | `physique_metrics` | `phv` | Estimated age at Peak Height Velocity (PHV) | years | |
+    | `physique_metrics` | `dxa_machine_type` | Text: the DXA model our body composition estimates are calibrated to. It isn't a machine used on the athlete | — | Not present on older scans |
+    | `user_inputs` | `gender` | Text: gender entered for the scan | — | |
+    | `user_inputs` | `weight` | Body weight entered for the scan | lb | |
+    | `user_inputs` | `height_ft`, `height_in` | Body height entered for the scan (feet + inches) | ft, in | |
+    | `user_inputs` | `father_height_in`, `mother_height_in` | Parents' heights, when entered | in | |
+
+    ## Timestamps
+
+    Timestamps on athlete and scan objects (`createdAt`, `lastScannedDate`, `timestamp`) are ISO 8601 in UTC with an explicit offset, for example `2026-03-15T14:30:00.123456+00:00`. Fractional seconds may be present or absent. `requested_at`, `expires_at` and the error `timestamp` use the `Z` suffix, for example `2026-04-29T12:00:00.123456Z`.
+
+    Timestamps in export rows (`created_at`, `updated_at`, `last_scanned_date`, `scan_date`) are in UTC but are written differently from the timestamps on athlete and scan objects, for example `2026-03-15T14:30:00.123456+00:00Z`. Parse them leniently: allow an optional fractional part and a trailing `Z` after the offset. `birthday` is a date, `YYYY-MM-DD`.
+
+    ## Updated values
+
+    Measurement values can change after a scan completes, for example when a scan is reprocessed. Responses don't flag the change. If we tell you that scans were reprocessed, re-pull the period we tell you about, with List Scans (`start_date` and `end_date`) or Export Data.
+
+    ## Test data
+
+    Test and demo records are returned alongside real ones: list endpoints and exports do not filter them out. On athlete and scan objects, use `isTestAthlete` and `isTestScan` to exclude them from your own reporting. `athletes` export rows carry `is_test_athlete`. `scans` and `measurements` export rows do not carry a test flag, so if you need to exclude test scans from an export, identify them with List Scans and match on `scan_id`.
+
+    ## Errors
+
+    Errors from the data endpoints (`/orgs/...`) use this structure:
+
+    ```json
+    {
+      "error": {
+        "code": "SCAN_NOT_FOUND",
+        "message": "Scan not found",
+        "timestamp": "2026-04-29T12:00:00.123456Z"
+      }
+    }
+    ```
+
+    Act on `error.code`. The message text can change.
+
+    | Code | Status | Description |
+    |---|---|---|
+    | `MISSING_AUTH` | 401 | No `Authorization` header, or one that doesn't start with `Bearer ` |
+    | `INVALID_TOKEN` | 401 | The token is expired, malformed or not accepted |
+    | `ORG_ACCESS_DENIED` | 403 | Token does not grant access to the requested organization |
+    | `MISSING_ATHLETE_ID` | 400 | The athlete ID in the path is empty, for example because of a trailing slash |
+    | `ATHLETE_NOT_FOUND` | 404 | No athlete with the given ID exists |
+    | `ATHLETE_ACCESS_DENIED` | 403 | The athlete exists but belongs to a different organization |
+    | `MISSING_SCAN_ID` | 400 | The scan ID in the path is empty |
+    | `SCAN_NOT_FOUND` | 404 | No scan with the given ID exists |
+    | `SCAN_ACCESS_DENIED` | 403 | The scan exists but belongs to a different organization |
+    | `MODEL_FILE_NOT_FOUND` | 404 | No 3D model file of the requested format exists for this scan, or the requested `extension` isn't supported |
+    | `INVALID_PAGINATION` | 400 | `limit` or `offset` is not a valid value |
+    | `MISSING_DATA_TYPE` | 400 | Export request has no `data_type` |
+    | `INVALID_DATA_TYPE` | 400 | Export `data_type` is not `athletes`, `scans`, or `measurements` |
+    | `INVALID_FORMAT` | 400 | Export `format` is not `json` or `csv` |
+    | `INVALID_JSON` | 400 | Request body is not valid JSON |
+    | `ROUTE_NOT_FOUND` | 404 | No endpoint matches the method and path |
+    | `INTERNAL_ERROR` | 500 | Unexpected server error. Retry with backoff; if it continues, contact support |
+
+    For example, a `PUT` to the List Athletes path returns `404` with `{"error": {"code": "ROUTE_NOT_FOUND", "message": "Route PUT /v1/orgs/ABC/athletes not found", "timestamp": "2026-04-29T12:00:00.123456Z"}}`.
+
+    Some responses have a different body:
+
+    - `HEAD` requests get `405` with an empty body. Use `GET`.
+    - A request whose `Accept` header doesn't allow `application/json` gets `406` with `{"message": "Could not satisfy the request Accept header.", "statusCode": 406}`. Send `Accept: application/json`, or omit the header.
+    - A `5xx` response may not have the `error` body, and may not be JSON. Treat any `5xx` as a server error, whatever its body, and retry with backoff.
+    - The token endpoint returns errors as `{"message": "..."}`.
+    - Rate-limit rejections are not JSON (see Rate limits).
+
+    ## Rate limits
+
+    Requests are limited to 1,000 per 5 minutes per client IP address. Token requests and data requests count together. This limit is subject to change.
+
+    If you exceed the limit, requests are rejected with HTTP `403` and a **non-JSON** body until the request rate drops; the block clears automatically within a few minutes. Responses do not include rate-limit headers.
+
+    Tell the two kinds of `403` apart by the body:
+
+    - a `403` with a JSON body (`application/json`) is a permission error, such as `ORG_ACCESS_DENIED` on the data endpoints or `Client has been deactivated` on the token endpoint. Do not retry it.
+    - a `403` whose body is not JSON is a rate-limit rejection. Back off (for example 30 s, 60 s, 120 s) and retry.
+
+    To stay within the limit, cache tokens, page through results rather than issuing many parallel requests, and use **Export Data** for bulk pulls. If your integration needs a higher sustained request rate, contact your FitMatch representative.
+
+    ## Request IDs
+
+    Responses from the data endpoints carry an `X-Request-Id` header. Include its value when you contact support. Rate-limit rejections and some `5xx` responses don't carry it.
+
+    ## Versioning and compatibility
+
+    The API version is part of the base URL (`/v1`). Within `v1`, existing endpoints, parameters, and fields keep their names and meaning. New endpoints, optional parameters, and response fields may be added at any time; ignore fields you don't recognize rather than failing on them. A breaking change would ship as a new version (`/v2`), with advance notice through your FitMatch representative.
+
+    ## Security best practices
+
+    - Always use HTTPS, and set reasonable request timeouts (we recommend 30 seconds).
+    - Tokens are scoped to your organization. You can only access data belonging to your `org_id`.
+    - All API access is logged for audit purposes.
+
+    ## Support
+
+    If you have questions or run into issues, reach out to your FitMatch account representative. To help resolve a problem quickly, include the endpoint and method (for example `GET /orgs/ABC/scans`) and any query parameters or request body, **without** your token or credentials; the HTTP status, the `error.code` and `error.timestamp` from the response, and the value of its `X-Request-Id` header; and the approximate time of the request, with time zone.
+externalDocs:
+  description: Reflect Client Data API Reference
+  url: https://graupel.github.io/reflect-client-api-documentation/
+servers:
+  - url: https://prod-wl.fitmatch.io
+    description: Production
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+    description: Exchange your API credentials for a short-lived access token.
+  - name: Athletes
+    description: Athlete profiles in your organization.
+  - name: Scans
+    description: Scan results, measurements, and 3D model downloads.
+  - name: Export
+    description: Bulk export of athlete, scan, or measurement data.
+paths:
+  /reflect-auth/client-credentials:
+    post:
+      tags:
+        - Auth
+      operationId: obtainAccessToken
+      summary: Obtain an Access Token
+      description: |
+        Exchange your API credentials for a Bearer token (OAuth 2.0 client credentials).
+
+        Send a JSON body with exactly `client_id`, `client_secret` and `grant_type` (`client_credentials`). A request with any other field is rejected with `400`. Form-encoded bodies and HTTP Basic authentication aren't supported.
+
+        Tokens are valid for **1 hour** (`expires_in` is `3600`). Cache and reuse them for the full lifetime; there is no need to request a new token for every call. When a token expires, request a new one with the same credentials. Treat `access_token` as an opaque string.
+
+        Errors have a JSON body of the form `{"message": "..."}`. Act on the status code, not the message text, which can change. Don't retry a rejected credential request in a loop: check your credentials, and contact support if they should be valid. A `403` whose body isn't JSON is a rate-limit rejection; back off and retry.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRequest'
+            example:
+              client_id: your_client_id
+              client_secret: your_client_secret
+              grant_type: client_credentials
+      responses:
+        '200':
+          description: Access token issued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+              example:
+                access_token: example-access-token
+                token_type: Bearer
+                expires_in: 3600
+        '400':
+          description: 'Bad request. The request body is invalid: a field is missing or empty, `grant_type` is not `client_credentials`, there is an extra field, or the body is not a JSON object. The message text varies.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenError'
+              example:
+                message: Invalid request body
+        '401':
+          description: Unauthorized. The `client_id` or `client_secret` is wrong. Check your credentials; don't retry in a loop.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenError'
+              example:
+                message: Invalid client credentials
+        '403':
+          description: Forbidden. With a JSON body, your API client is deactivated (`Client has been deactivated`); contact your FitMatch representative. A `403` whose body isn't JSON is a rate-limit rejection; back off and retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenError'
+              example:
+                message: Client has been deactivated
+        '500':
+          description: 'Server error. Any `5xx` status can occur, with a JSON `{"message": "..."}` body or another body. Retry later with backoff.'
+  /reflect/client/v1/orgs/{org_id}/athletes:
+    get:
+      tags:
+        - Athletes
+      operationId: listAthletes
+      summary: List Athletes
+      description: |
+        Retrieve a paginated list of athletes in your organization.
+
+        Advance `offset` by `pagination.limit` until `pagination.has_more` is `false` to fetch every athlete. Test and demo profiles are included; filter on `isTestAthlete` to exclude them.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - name: sort
+          in: query
+          required: false
+          description: 'Sort field: `created_at`, `first_name`, `last_name`, `last_scanned_date` (default `created_at`). Unrecognized values fall back to `created_at`.'
+          schema:
+            type: string
+            default: created_at
+        - $ref: '#/components/parameters/Order'
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AthleteListResponse'
+              example:
+                athletes:
+                  - athleteId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                    firstName: John
+                    lastName: Doe
+                    position: Forward
+                    birthday: '2000-05-15'
+                    teamId: ABC
+                    teamName: Example SC
+                    biometrics:
+                      weight: 181
+                      height_ft: 6
+                      height_in: 1
+                      gender: Male
+                    notes: ''
+                    athleteEmail: john.doe@example.com
+                    isTestAthlete: false
+                    organization: ABC
+                    organizationName: Example Sports Club
+                    lastScannedDate: '2026-03-15T14:30:00+00:00'
+                    createdAt: '2025-06-01T10:00:00+00:00'
+                    customAthleteId: PT-00451
+                pagination:
+                  limit: 50
+                  offset: 0
+                  total: 125
+                  has_more: true
+                requested_at: '2026-04-29T12:00:00.000000Z'
+        '400':
+          $ref: '#/components/responses/InvalidPagination'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /reflect/client/v1/orgs/{org_id}/athletes/{athlete_id}:
+    get:
+      tags:
+        - Athletes
+      operationId: getAthlete
+      summary: Get Athlete
+      description: Retrieve a single athlete profile with full biometric detail.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/AthleteId'
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AthleteResponse'
+              example:
+                athlete:
+                  athleteId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                  firstName: John
+                  lastName: Doe
+                  position: Forward
+                  birthday: '2000-05-15'
+                  teamId: ABC
+                  teamName: Example SC
+                  biometrics:
+                    weight: 181
+                    height_ft: 6
+                    height_in: 1
+                    gender: Male
+                  notes: ''
+                  athleteEmail: john.doe@example.com
+                  isTestAthlete: false
+                  organization: ABC
+                  organizationName: Example Sports Club
+                  lastScannedDate: '2026-03-15T14:30:00+00:00'
+                  createdAt: '2025-06-01T10:00:00+00:00'
+                  customAthleteId: PT-00451
+                requested_at: '2026-04-29T12:00:00.000000Z'
+        '400':
+          description: Bad request. The athlete ID in the path is empty, for example because of a trailing slash (`MISSING_ATHLETE_ID`).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: MISSING_ATHLETE_ID
+                  message: Athlete ID required
+                  timestamp: '2026-04-29T12:00:00.123456Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: |
+            Forbidden. With a JSON `error` body: `ORG_ACCESS_DENIED` (the token does not grant access to this organization) or `ATHLETE_ACCESS_DENIED` (the athlete belongs to a different organization); do not retry. A `403` with a non-JSON body is a rate-limit rejection; back off and retry.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                ORG_ACCESS_DENIED:
+                  value:
+                    error:
+                      code: ORG_ACCESS_DENIED
+                      message: Access to organization denied
+                      timestamp: '2026-04-29T12:00:00.123456Z'
+                ATHLETE_ACCESS_DENIED:
+                  value:
+                    error:
+                      code: ATHLETE_ACCESS_DENIED
+                      message: Athlete does not belong to your organization
+                      timestamp: '2026-04-29T12:00:00.123456Z'
+        '404':
+          description: Not found. No athlete with the given ID exists (`ATHLETE_NOT_FOUND`).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: ATHLETE_NOT_FOUND
+                  message: Athlete not found
+                  timestamp: '2026-04-29T12:00:00.123456Z'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /reflect/client/v1/orgs/{org_id}/scans:
+    get:
+      tags:
+        - Scans
+      operationId: listScans
+      summary: List Scans
+      description: |
+        Retrieve a paginated list of scans for your organization. Supports filtering by athlete, status, and date range.
+
+        Depending on your organization's settings, each scan's `measurements` can be empty. Use `measurements` only when `scanStatus` is `completed`.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - name: athlete_id
+          in: query
+          required: false
+          description: Filter by athlete ID
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          description: 'Filter by status: `pending`, `queued`, `processing`, `completed`, `error`. Any other value matches no scans.'
+          schema:
+            type: string
+        - name: start_date
+          in: query
+          required: false
+          description: Return scans created at or after this date or timestamp (ISO 8601, inclusive). A date without a time is treated as midnight at the start of that day.
+          schema:
+            type: string
+        - name: end_date
+          in: query
+          required: false
+          description: Return scans created at or before this date or timestamp (ISO 8601, inclusive). A date without a time is treated as midnight at the start of that day, so to include a whole day, pass the following day or a full timestamp.
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          description: 'Sort field: `created_at`, `status`, `processing_time` (default `created_at`). Unrecognized values fall back to `created_at`.'
+          schema:
+            type: string
+            default: created_at
+        - $ref: '#/components/parameters/Order'
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanListResponse'
+              example:
+                scans:
+                  - scanId: 5bb5e4d3-005d-4f30-8ce2-616a4b2d1825
+                    athleteId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                    teamId: ABC
+                    scanStatus: completed
+                    operatorName: Jane Trainer
+                    customId: PT-00451
+                    measurements:
+                      height:
+                        body_height: 1.855
+                      torso:
+                        chest_circumference: 0.985
+                    processingTime: 12.5
+                    scanFileUrl: <scan-file-reference>
+                    isTestScan: false
+                    timestamp: '2026-03-15T14:30:00+00:00'
+                pagination:
+                  limit: 50
+                  offset: 0
+                  total: 342
+                  has_more: true
+                filters:
+                  athlete_id: null
+                  status: null
+                  start_date: null
+                  end_date: null
+                requested_at: '2026-04-29T12:00:00.000000Z'
+        '400':
+          $ref: '#/components/responses/InvalidPagination'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /reflect/client/v1/orgs/{org_id}/scans/{scan_id}:
+    get:
+      tags:
+        - Scans
+      operationId: getScan
+      summary: Get Scan
+      description: |
+        Retrieve a single scan with its body measurements.
+
+        Depending on your organization's settings, `measurements` can be empty. Use `measurements` only when `scanStatus` is `completed`.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/ScanId'
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanResponse'
+              example:
+                scan:
+                  scanId: 5bb5e4d3-005d-4f30-8ce2-616a4b2d1825
+                  athleteId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                  teamId: ABC
+                  scanStatus: completed
+                  operatorName: Jane Trainer
+                  customId: PT-00451
+                  measurements:
+                    height:
+                      body_height: 1.855
+                      seated_height: 0.952
+                    torso:
+                      chest_circumference: 0.985
+                      waist_circumference: 0.823
+                      hip_circumference: 0.957
+                    arm:
+                      upper_arm_circumference_left: 0.321
+                      upper_arm_circumference_right: 0.324
+                      forearm_circumference_left: 0.278
+                      forearm_circumference_right: 0.28
+                    legs:
+                      upper_thigh_circumference_left: 0.582
+                      upper_thigh_circumference_right: 0.585
+                      calf_circumference_left: 0.389
+                      calf_circumference_right: 0.391
+                    ratios:
+                      waist_to_hip_ratio: 0.86
+                      waist_to_height_ratio: 0.44
+                    physique_metrics:
+                      bmi: 23.9
+                      bri: 3.45
+                      weight: 82.1
+                    user_inputs:
+                      gender: Male
+                      weight: 181
+                      height_ft: 6
+                      height_in: 1
+                  processingTime: 12.5
+                  scanFileUrl: <scan-file-reference>
+                  isTestScan: false
+                  timestamp: '2026-03-15T14:30:00+00:00'
+                requested_at: '2026-04-29T12:00:00.000000Z'
+        '400':
+          $ref: '#/components/responses/MissingScanId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ScanForbidden'
+        '404':
+          $ref: '#/components/responses/ScanNotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /reflect/client/v1/orgs/{org_id}/scans/{scan_id}/measurements:
+    get:
+      tags:
+        - Scans
+      operationId: getMeasurements
+      summary: Get Measurements
+      description: |
+        Retrieve only the measurement data for a scan. Use the optional `types` filter to request specific measurement groups.
+
+        When `types` is omitted, all available measurement groups are returned and `requested_types` is the string `"all"`. Group names in `types` are case-sensitive. A name that matches no group is ignored rather than rejected, and is still echoed in `requested_types`. `measurement_count` is the number of measurement groups returned.
+
+        Use `measurements` only when the scan's `scanStatus` is `completed`.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/ScanId'
+        - name: types
+          in: query
+          required: false
+          description: Comma-separated measurement groups to include (e.g. `height,physique_metrics`)
+          schema:
+            type: string
+          example: height,physique_metrics
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeasurementsResponse'
+              example:
+                scan_id: 5bb5e4d3-005d-4f30-8ce2-616a4b2d1825
+                measurements:
+                  height:
+                    body_height: 1.855
+                    seated_height: 0.952
+                    predicted_adult_height: null
+                    predicted_adult_height_phv: null
+                  physique_metrics:
+                    bmi: 23.9
+                    estimated_bmi: 23.4
+                    weight: 82.1
+                    estimated_weight: 80.4
+                    lean_mass: 66.8
+                    total_fat: 11.9
+                    total_fat_percent: 14.5
+                    bone_mineral_content: 3.4
+                    dxa_machine_type: GE Lunar iDXA
+                measurement_count: 2
+                requested_types:
+                  - height
+                  - physique_metrics
+                requested_at: '2026-04-29T12:00:00.000000Z'
+        '400':
+          $ref: '#/components/responses/MissingScanId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ScanForbidden'
+        '404':
+          $ref: '#/components/responses/ScanNotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /reflect/client/v1/orgs/{org_id}/scans/{scan_id}/model/url:
+    get:
+      tags:
+        - Scans
+      operationId: getModelDownloadUrl
+      summary: Get 3D Model Download URL
+      description: |
+        Generate a secure, time-limited download URL for a scan's 3D model file. This endpoint returns a link, not the file itself.
+
+        The `download_url` is a pre-signed URL. Use a simple `GET` request (no auth header needed) to download the file. Download it promptly, and request a new URL if a download fails.
+
+        A URL can be returned before `scanStatus` is `completed`. `MODEL_FILE_NOT_FOUND` means that no file in the requested format exists for the scan yet, or that the `extension` isn't supported.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/ScanId'
+        - name: extension
+          in: query
+          required: false
+          description: 'File format: `pcd`, `usdz`, or `obj` (default `pcd`). Case-insensitive. Any other value returns `404 MODEL_FILE_NOT_FOUND`.'
+          schema:
+            type: string
+            default: pcd
+        - name: expiration
+          in: query
+          required: false
+          description: URL lifetime in seconds (default `3600`, max `86400`). Larger values are reduced to `86400`.
+          schema:
+            type: integer
+            default: 3600
+            minimum: 1
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelUrlResponse'
+              example:
+                download_url: https://<pre-signed-url>...
+                expires_in: 3600
+                expires_at: '2026-04-29T13:00:00.123456Z'
+                scan_id: 5bb5e4d3-005d-4f30-8ce2-616a4b2d1825
+        '400':
+          $ref: '#/components/responses/MissingScanId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ScanForbidden'
+        '404':
+          description: Not found. No scan with the given ID exists (`SCAN_NOT_FOUND`), or no 3D model file of the requested format exists for this scan, or the `extension` isn't supported (`MODEL_FILE_NOT_FOUND`).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                SCAN_NOT_FOUND:
+                  value:
+                    error:
+                      code: SCAN_NOT_FOUND
+                      message: Scan not found
+                      timestamp: '2026-04-29T12:00:00.123456Z'
+                MODEL_FILE_NOT_FOUND:
+                  value:
+                    error:
+                      code: MODEL_FILE_NOT_FOUND
+                      message: Model file not found
+                      timestamp: '2026-04-29T12:00:00.123456Z'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /reflect/client/v1/orgs/{org_id}/export:
+    post:
+      tags:
+        - Export
+      operationId: exportData
+      summary: Export Data
+      description: |
+        Bulk export athlete, scan, or measurement data.
+
+        The response body is a JSON array of rows, `[]` when no rows match your filters. Export rows use `snake_case` field names. Exports aren't paginated, so export a large organization in smaller date ranges.
+
+        - `data_type: "scans"`: one row per scan.
+        - `data_type: "measurements"`: one row per measurement group per scan; `measurement_type` is the group name (e.g. `torso`) and `measurement_value` is that group's object.
+        - `data_type: "athletes"`: one row per athlete profile in your organization.
+
+        **CSV:** CSV output is being updated. Use JSON for now.
+
+        **Date ranges:** `filters.date_range.start` and `filters.date_range.end` are both inclusive. For `scans` and `measurements` they apply to when the scan was recorded; for `athletes`, to when the profile was created. A date without a time is treated as midnight at the start of that day, so to export a whole period, set `end` to the first day *after* it. For example, all of Q1 2026 is `"start": "2026-01-01", "end": "2026-04-01"`.
+
+        **Timestamps** in export rows are in UTC but are written differently from the timestamps on athlete and scan objects, for example `2026-03-15T14:30:00.123456+00:00Z`. Parse them leniently: allow an optional fractional part and a trailing `Z` after the offset.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportRequest'
+            examples:
+              scans_json:
+                summary: Scans as JSON
+                value:
+                  data_type: scans
+                  format: json
+                  filters:
+                    date_range:
+                      start: '2026-01-01'
+                      end: '2026-04-29'
+              measurements_json:
+                summary: Measurements as JSON
+                value:
+                  data_type: measurements
+                  format: json
+                  filters:
+                    date_range:
+                      start: '2026-01-01'
+                      end: '2026-04-01'
+              athletes_json:
+                summary: Athletes as JSON
+                value:
+                  data_type: athletes
+                  format: json
+      responses:
+        '200':
+          description: OK. A JSON array of rows; the row type depends on `data_type`.
+          headers:
+            Content-Disposition:
+              $ref: '#/components/headers/ContentDisposition'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJsonResponse'
+              examples:
+                scans_json:
+                  summary: Scans as JSON
+                  value:
+                    - scan_id: 5bb5e4d3-005d-4f30-8ce2-616a4b2d1825
+                      status: completed
+                      measurements:
+                        height:
+                          body_height: 1.855
+                        torso:
+                          chest_circumference: 0.985
+                      processing_time: 12.5
+                      created_at: '2026-03-15T14:30:00.123456+00:00Z'
+                      athlete_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      first_name: John
+                      last_name: Doe
+                      team_abbreviation: ABC
+                      custom_id: PT-00451
+                      operator_name: Jane Trainer
+                measurements_json:
+                  summary: Measurements as JSON
+                  value:
+                    - scan_id: 5bb5e4d3-005d-4f30-8ce2-616a4b2d1825
+                      athlete_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      athlete_name: John Doe
+                      measurement_type: torso
+                      measurement_value:
+                        chest_circumference: 0.985
+                        waist_circumference: 0.823
+                      scan_date: '2026-03-15T14:30:00.123456+00:00Z'
+                athletes_json:
+                  summary: Athletes as JSON
+                  value:
+                    - athlete_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      first_name: John
+                      last_name: Doe
+                      birthday: '2000-05-15'
+                      position: Forward
+                      notes: ''
+                      biometrics:
+                        weight: 181
+                        height_ft: 6
+                        height_in: 1
+                        gender: Male
+                      athlete_email: john.doe@example.com
+                      is_test_athlete: false
+                      last_scanned_date: '2026-03-15T14:30:00.123456+00:00Z'
+                      created_at: '2025-06-01T10:00:00.123456+00:00Z'
+                      updated_at: '2026-03-15T14:30:05.123456+00:00Z'
+                      team_abbreviation: ABC
+                      team_name: Example SC
+                      custom_athlete_id: PT-00451
+                empty:
+                  summary: No matching rows
+                  value: []
+        '400':
+          description: Bad request. Missing or invalid `data_type`, invalid `format`, or a request body that is not valid JSON.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                MISSING_DATA_TYPE:
+                  value:
+                    error:
+                      code: MISSING_DATA_TYPE
+                      message: Data type required (athletes, scans, measurements)
+                      timestamp: '2026-04-29T12:00:00.123456Z'
+                INVALID_DATA_TYPE:
+                  value:
+                    error:
+                      code: INVALID_DATA_TYPE
+                      message: Data type must be 'athletes', 'scans', or 'measurements'
+                      timestamp: '2026-04-29T12:00:00.123456Z'
+                INVALID_FORMAT:
+                  value:
+                    error:
+                      code: INVALID_FORMAT
+                      message: Format must be 'json' or 'csv'
+                      timestamp: '2026-04-29T12:00:00.123456Z'
+                INVALID_JSON:
+                  value:
+                    error:
+                      code: INVALID_JSON
+                      message: Request body must be valid JSON
+                      timestamp: '2026-04-29T12:00:00.123456Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: 'The `access_token` from Obtain an Access Token, sent as `Authorization: Bearer <access_token>`. Valid for 1 hour.'
+  headers:
+    XRequestId:
+      description: Identifier of this request. Include it when you contact support.
+      schema:
+        type: string
+      example: 0123456789abcdef0123456789abcdef
+    ContentDisposition:
+      description: Attachment header with a suggested file name.
+      schema:
+        type: string
+  parameters:
+    OrgId:
+      name: org_id
+      in: path
+      required: true
+      description: Your organization identifier (`org_id`). Case-sensitive.
+      schema:
+        type: string
+      example: '{{org_id}}'
+    AthleteId:
+      name: athlete_id
+      in: path
+      required: true
+      description: Athlete ID (an opaque string)
+      schema:
+        type: string
+      example: '{{athlete_id}}'
+    ScanId:
+      name: scan_id
+      in: path
+      required: true
+      description: Scan ID (an opaque string)
+      schema:
+        type: string
+      example: '{{scan_id}}'
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Results per page (default `50`, max `100`). Values above `100` are treated as `100`.
+      schema:
+        type: integer
+        default: 50
+        minimum: 1
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Results to skip (default `0`)
+      schema:
+        type: integer
+        default: 0
+        minimum: 0
+    Order:
+      name: order
+      in: query
+      required: false
+      description: '`asc` or `desc` (default `desc`). Unrecognized values fall back to `desc`.'
+      schema:
+        type: string
+        default: desc
+  responses:
+    Unauthorized:
+      description: Unauthorized. No `Authorization` header, or one that doesn't start with `Bearer ` (`MISSING_AUTH`); or the token is expired, malformed or not accepted (`INVALID_TOKEN`). The `INVALID_TOKEN` message text varies. On `INVALID_TOKEN`, request a new token and retry once.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            MISSING_AUTH:
+              value:
+                error:
+                  code: MISSING_AUTH
+                  message: Authorization header with Bearer token required
+                  timestamp: '2026-04-29T12:00:00.123456Z'
+            INVALID_TOKEN:
+              value:
+                error:
+                  code: INVALID_TOKEN
+                  message: Token expired
+                  timestamp: '2026-04-29T12:00:00.123456Z'
+    OrgForbidden:
+      description: Forbidden. With a JSON `error` body, the token does not grant access to the requested organization (`ORG_ACCESS_DENIED`); do not retry. A `403` with a non-JSON body is a rate-limit rejection; back off and retry.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: ORG_ACCESS_DENIED
+              message: Access to organization denied
+              timestamp: '2026-04-29T12:00:00.123456Z'
+    ScanForbidden:
+      description: Forbidden. With a JSON `error` body, `ORG_ACCESS_DENIED` (the token does not grant access to this organization) or `SCAN_ACCESS_DENIED` (the scan belongs to a different organization); do not retry. A `403` with a non-JSON body is a rate-limit rejection; back off and retry.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            ORG_ACCESS_DENIED:
+              value:
+                error:
+                  code: ORG_ACCESS_DENIED
+                  message: Access to organization denied
+                  timestamp: '2026-04-29T12:00:00.123456Z'
+            SCAN_ACCESS_DENIED:
+              value:
+                error:
+                  code: SCAN_ACCESS_DENIED
+                  message: Scan does not belong to your organization
+                  timestamp: '2026-04-29T12:00:00.123456Z'
+    ScanNotFound:
+      description: Not found. No scan with the given ID exists (`SCAN_NOT_FOUND`).
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: SCAN_NOT_FOUND
+              message: Scan not found
+              timestamp: '2026-04-29T12:00:00.123456Z'
+    MissingScanId:
+      description: Bad request. The scan ID in the path is empty (`MISSING_SCAN_ID`).
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: MISSING_SCAN_ID
+              message: Scan ID required
+              timestamp: '2026-04-29T12:00:00.123456Z'
+    InvalidPagination:
+      description: Bad request. `limit` or `offset` is not a valid value (`INVALID_PAGINATION`).
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            range:
+              summary: limit below 1 or offset below 0
+              value:
+                error:
+                  code: INVALID_PAGINATION
+                  message: Limit must be >= 1 and offset must be >= 0
+                  timestamp: '2026-04-29T12:00:00.123456Z'
+            integers:
+              summary: limit or offset not an integer
+              value:
+                error:
+                  code: INVALID_PAGINATION
+                  message: Limit and offset must be valid integers
+                  timestamp: '2026-04-29T12:00:00.123456Z'
+    NotAcceptable:
+      description: 'Not acceptable. The `Accept` header doesn''t allow `application/json`. Send `Accept: application/json`, or omit the header.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PlainError'
+          example:
+            message: Could not satisfy the request Accept header.
+            statusCode: 406
+    InternalError:
+      description: Server error. The usual body is `INTERNAL_ERROR`, and its message text varies. Other `5xx` statuses and bodies can occur, including bodies that aren't JSON; treat any `5xx` as a server error and retry with backoff.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: INTERNAL_ERROR
+              message: An internal error occurred
+              timestamp: '2026-04-29T12:00:00.123456Z'
+  schemas:
+    TokenRequest:
+      type: object
+      required:
+        - client_id
+        - client_secret
+        - grant_type
+      additionalProperties: false
+      properties:
+        client_id:
+          type: string
+          minLength: 1
+          description: Your API client ID.
+        client_secret:
+          type: string
+          minLength: 1
+          description: Your API client secret.
+        grant_type:
+          type: string
+          enum:
+            - client_credentials
+    TokenResponse:
+      type: object
+      required:
+        - access_token
+        - token_type
+        - expires_in
+      properties:
+        access_token:
+          type: string
+          description: Bearer token for the data endpoints. Treat it as an opaque string.
+        token_type:
+          type: string
+          enum:
+            - Bearer
+        expires_in:
+          type: integer
+          description: Token lifetime in seconds (`3600`, 1 hour).
+    TokenError:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Error message. Act on the status code, not this text.
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+            - timestamp
+          properties:
+            code:
+              type: string
+              description: Error code, for example `SCAN_NOT_FOUND`. See the error code table under Errors in the API overview.
+            message:
+              type: string
+              description: Human-readable error message. The text can change; act on `code`.
+            timestamp:
+              type: string
+              description: Time of the error, ISO 8601 UTC with the `Z` suffix.
+    PlainError:
+      type: object
+      description: Body of the `406` response.
+      properties:
+        message:
+          type: string
+        statusCode:
+          type: integer
+          description: The HTTP status code.
+    Pagination:
+      type: object
+      properties:
+        limit:
+          type: integer
+          description: The page size used for this response.
+        offset:
+          type: integer
+        total:
+          type: integer
+          description: Total number of matching items.
+        has_more:
+          type: boolean
+    Biometrics:
+      type: object
+      additionalProperties: true
+      description: The athlete's stored biometric inputs, returned as stored. The keys aren't fixed. Usually `weight` (lb), `height_ft` (ft), `height_in` (in) and `gender` (text). Other keys can appear, with no defined unit.
+    Athlete:
+      type: object
+      properties:
+        athleteId:
+          type: string
+          description: Athlete ID (an opaque string)
+        firstName:
+          type: string
+          description: First name
+        lastName:
+          type: string
+          description: Last name
+        position:
+          type: string
+          nullable: true
+          description: Playing position; empty when not set
+        birthday:
+          type: string
+          nullable: true
+          description: Date of birth, `YYYY-MM-DD`
+        teamId:
+          type: string
+          description: Your organization identifier; equals `org_id`
+        teamName:
+          type: string
+          description: Your organization's display name
+        notes:
+          type: string
+          nullable: true
+          description: Additional notes; empty when not set
+        biometrics:
+          $ref: '#/components/schemas/Biometrics'
+        athleteEmail:
+          type: string
+          nullable: true
+          description: Contact email; empty when not set
+        isTestAthlete:
+          type: boolean
+          description: '`true` for test/demo profiles'
+        organization:
+          type: string
+          nullable: true
+          description: Abbreviation of the parent organization your org belongs to, or `null`. It can differ from `org_id`.
+        organizationName:
+          type: string
+          nullable: true
+          description: Name of the parent organization your org belongs to, or `null`.
+        lastScannedDate:
+          type: string
+          nullable: true
+          description: Most recent scan timestamp (ISO 8601)
+        createdAt:
+          type: string
+          description: Profile creation timestamp (ISO 8601)
+        customAthleteId:
+          type: string
+          description: Your custom identifier for this athlete. Omitted when not set.
+    AthleteListResponse:
+      type: object
+      properties:
+        athletes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Athlete'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+        requested_at:
+          type: string
+          description: Time of the request, ISO 8601 UTC with the `Z` suffix.
+    AthleteResponse:
+      type: object
+      properties:
+        athlete:
+          $ref: '#/components/schemas/Athlete'
+        requested_at:
+          type: string
+          description: Time of the request, ISO 8601 UTC with the `Z` suffix.
+    Scan:
+      type: object
+      properties:
+        scanId:
+          type: string
+          description: Scan ID (an opaque string)
+        athleteId:
+          type: string
+          description: ID of the athlete the scan belongs to (an opaque string)
+        teamId:
+          type: string
+          description: Your organization identifier; equals `org_id`
+        scanStatus:
+          type: string
+          description: 'Processing status: `pending`, `queued`, `processing`, `completed`, or `error`. Other values may appear; treat them as not final. `completed` and `error` are final. Use `measurements` only when the status is `completed`.'
+        operatorName:
+          type: string
+          nullable: true
+          description: Name of the person who performed the scan
+        customId:
+          type: string
+          nullable: true
+          description: The athlete's custom ID (`customAthleteId`) copied onto the scan. It changes if the athlete's custom ID changes.
+        measurements:
+          description: Measurement groups. On Get Scan and List Scans this can be `{}`, depending on your organization's settings.
+          allOf:
+            - $ref: '#/components/schemas/Measurements'
+        processingTime:
+          type: number
+          nullable: true
+          description: Processing duration in seconds
+        scanFileUrl:
+          type: string
+          nullable: true
+          description: An opaque reference to the scan's raw file. It isn't a download link, and its format can change. To download the 3D model, use Get 3D Model Download URL.
+          example: <scan-file-reference>
+        isTestScan:
+          type: boolean
+          description: '`true` for test/demo scans'
+        timestamp:
+          type: string
+          description: When the scan was recorded (ISO 8601)
+    ScanListResponse:
+      type: object
+      properties:
+        scans:
+          type: array
+          items:
+            $ref: '#/components/schemas/Scan'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+        filters:
+          type: object
+          description: The filters applied to this request (`null` when not set).
+          properties:
+            athlete_id:
+              type: string
+              nullable: true
+            status:
+              type: string
+              nullable: true
+            start_date:
+              type: string
+              nullable: true
+            end_date:
+              type: string
+              nullable: true
+        requested_at:
+          type: string
+          description: Time of the request, ISO 8601 UTC with the `Z` suffix.
+    ScanResponse:
+      type: object
+      properties:
+        scan:
+          $ref: '#/components/schemas/Scan'
+        requested_at:
+          type: string
+          description: Time of the request, ISO 8601 UTC with the `Z` suffix.
+    Measurements:
+      type: object
+      description: Measurement groups, each an object of keys to values. The keys returned can vary by endpoint and org, so treat every group and key as optional. See Measurements and units in the API overview for the known keys and their units. Responses carry no units.
+      properties:
+        user_inputs:
+          $ref: '#/components/schemas/UserInputs'
+      additionalProperties:
+        $ref: '#/components/schemas/MeasurementGroup'
+    MeasurementGroup:
+      type: object
+      additionalProperties: true
+      description: Keys to values. The known keys hold a number or `null` (two are text); see the known-keys table under Measurements and units in the API overview.
+    UserInputs:
+      type: object
+      additionalProperties: true
+      description: Values entered for the scan. A value that wasn't entered can be filled in from the athlete's stored biometrics.
+      properties:
+        gender:
+          type: string
+          nullable: true
+          description: Gender entered for the scan (text)
+        weight:
+          type: number
+          nullable: true
+          description: Body weight entered for the scan (lb)
+        height_ft:
+          type: number
+          nullable: true
+          description: Body height entered for the scan, feet part (ft)
+        height_in:
+          type: number
+          nullable: true
+          description: Body height entered for the scan, inches part (in)
+        father_height_in:
+          type: number
+          nullable: true
+          description: Father's height, when entered (in)
+        mother_height_in:
+          type: number
+          nullable: true
+          description: Mother's height, when entered (in)
+    MeasurementsResponse:
+      type: object
+      properties:
+        scan_id:
+          type: string
+          description: Scan ID (an opaque string)
+        measurements:
+          $ref: '#/components/schemas/Measurements'
+        measurement_count:
+          type: integer
+          description: The number of measurement groups returned.
+        requested_types:
+          description: The group names given in `types`, including any that matched no group, or the string `"all"` when `types` is omitted.
+          oneOf:
+            - type: array
+              items:
+                type: string
+            - type: string
+              enum:
+                - all
+        requested_at:
+          type: string
+          description: Time of the request, ISO 8601 UTC with the `Z` suffix.
+    ModelUrlResponse:
+      type: object
+      properties:
+        download_url:
+          type: string
+          description: Pre-signed download URL. Use a simple `GET` request (no auth header needed) to download the file.
+        expires_in:
+          type: integer
+          description: URL lifetime in seconds, after any reduction of `expiration`.
+        expires_at:
+          type: string
+          description: Expiry time, ISO 8601 UTC with the `Z` suffix.
+        scan_id:
+          type: string
+          description: Scan ID (an opaque string)
+    ExportRequest:
+      type: object
+      required:
+        - data_type
+      properties:
+        data_type:
+          type: string
+          enum:
+            - athletes
+            - scans
+            - measurements
+          description: '`athletes`, `scans`, or `measurements`'
+        format:
+          type: string
+          default: json
+          description: '`json` (default) or `csv`. Case-insensitive. Any other value returns `400 INVALID_FORMAT`. CSV output is being updated. Use JSON for now.'
+        filters:
+          type: object
+          properties:
+            date_range:
+              type: object
+              properties:
+                start:
+                  type: string
+                  description: ISO 8601 start date or timestamp (inclusive)
+                end:
+                  type: string
+                  description: ISO 8601 end date or timestamp (inclusive). A date without a time is treated as midnight at the start of that day; to include a whole day, pass the following day or a full timestamp.
+            status:
+              type: string
+              description: Filter scans by status (`scans` export only)
+    ExportScanRow:
+      type: object
+      description: One row per scan (`data_type` `scans`).
+      properties:
+        scan_id:
+          type: string
+        status:
+          type: string
+          description: The scan's status; the same values as `scanStatus`.
+        measurements:
+          $ref: '#/components/schemas/Measurements'
+        processing_time:
+          type: number
+          nullable: true
+        created_at:
+          type: string
+          description: When the scan was recorded, in UTC. See the export timestamp format under Timestamps in the API overview.
+        athlete_id:
+          type: string
+        first_name:
+          type: string
+        last_name:
+          type: string
+        team_abbreviation:
+          type: string
+        custom_id:
+          type: string
+          nullable: true
+        operator_name:
+          type: string
+          nullable: true
+    ExportMeasurementRow:
+      type: object
+      description: One row per measurement group per scan (`data_type` `measurements`).
+      properties:
+        scan_id:
+          type: string
+        athlete_id:
+          type: string
+        athlete_name:
+          type: string
+        measurement_type:
+          type: string
+          description: The measurement group name, e.g. `torso`.
+        measurement_value:
+          $ref: '#/components/schemas/MeasurementGroup'
+        scan_date:
+          type: string
+          description: When the scan was recorded, in UTC. See the export timestamp format under Timestamps in the API overview.
+    ExportAthleteRow:
+      type: object
+      description: One row per athlete profile in your organization (`data_type` `athletes`). Ignore any other fields. They can change or be removed without notice.
+      properties:
+        athlete_id:
+          type: string
+          description: Athlete ID, the same as `athleteId`
+        first_name:
+          type: string
+        last_name:
+          type: string
+        birthday:
+          type: string
+          nullable: true
+          description: Date of birth, `YYYY-MM-DD`
+        position:
+          type: string
+          description: Playing position; empty when not set
+        notes:
+          type: string
+          description: Additional notes; empty when not set
+        biometrics:
+          $ref: '#/components/schemas/Biometrics'
+        athlete_email:
+          type: string
+          description: Contact email; empty when not set
+        is_test_athlete:
+          type: boolean
+          description: '`true` for test/demo profiles'
+        last_scanned_date:
+          type: string
+          nullable: true
+          description: Most recent scan, in UTC. See the export timestamp format under Timestamps in the API overview.
+        created_at:
+          type: string
+          description: Profile creation time, in UTC. See the export timestamp format under Timestamps in the API overview.
+        updated_at:
+          type: string
+          description: Last profile update, in UTC. See the export timestamp format under Timestamps in the API overview.
+        team_abbreviation:
+          type: string
+          description: Your organization identifier; equals `org_id`
+        team_name:
+          type: string
+          description: Your organization's display name, the same as `teamName`
+        custom_athlete_id:
+          type: string
+          nullable: true
+          description: Your custom identifier for this athlete, the same as `customAthleteId`. `null` when not set.
+    ExportJsonResponse:
+      type: array
+      description: A flat array of export rows; the row type depends on `data_type`. Empty (`[]`) when no rows match.
+      items:
+        anyOf:
+          - $ref: '#/components/schemas/ExportScanRow'
+          - $ref: '#/components/schemas/ExportMeasurementRow'
+          - $ref: '#/components/schemas/ExportAthleteRow'

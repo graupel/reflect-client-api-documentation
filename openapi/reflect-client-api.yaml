@@ -894,6 +894,7 @@ paths:
                       updated_at: '2026-03-15T14:30:05.123456+00:00Z'
                       team_abbreviation: ABC
                       team_name: Example SC
+                      custom_athlete_id: PT-00451
                 empty:
                   summary: No matching rows
                   value: []
@@ -1593,6 +1594,10 @@ components:
         team_name:
           type: string
           description: Your organization's display name, the same as `teamName`
+        custom_athlete_id:
+          type: string
+          nullable: true
+          description: Your custom identifier for this athlete, the same as `customAthleteId`. `null` when not set.
     ExportJsonResponse:
       type: array
       description: A flat array of export rows; the row type depends on `data_type`. Empty (`[]`) when no rows match.
